@@ -30,6 +30,7 @@ jobs:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           python build.py --url "${BASE_URL%/}/sr_google.conf"
+          python build_clash.py
           touch public/.nojekyll
       - uses: actions/upload-pages-artifact@v4
         with:
