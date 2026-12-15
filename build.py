@@ -8,7 +8,7 @@ SUFFIXES = ('gstatic.com','youtube.com','ytimg.com','youtu.be','ggpht.com','g.co
 def rule(line):
     s = line.strip()
     if not s or s.startswith(('#',';','[')): return None
-    f = [v.strip() for v in re.split(r'\s+//', s, maxsplit=1)[0].split(',')]
+    f = [v.strip() for v in re.split(r'\s+(?://|#)', s, maxsplit=1)[0].split(',')]
     if len(f) < 2: raise ValueError(f'Invalid rule: {line}')
     if f[0].upper() == 'FINAL': return ('FINAL','',f[1],f[2:])
     if len(f) < 3: raise ValueError(f'Invalid rule: {line}')
@@ -25,12 +25,12 @@ def build(src,url,strict=False):
     body=lines[start+1:end]; parsed=[rule(l) for l in body]; rejects=[l for l,r in zip(body,parsed) if r and is_reject(r[2])]
     if len(rejects)<40000: raise ValueError('Upstream unexpectedly contains fewer than 40,000 reject rules')
     active=[r for r in parsed if r]
-    if [r[:3] for r in active[-2:]] != [('GEOIP','CN','DIRECT'),('FINAL','','PROXY')]: raise ValueError('Upstream routing tail changed; manual review required')
+    if [(r[0],r[1].upper(),r[2].upper()) for r in active[-2:]] != [('GEOIP','CN','DIRECT'),('FINAL','','PROXY')]: raise ValueError('Upstream routing tail changed; manual review required')
     custom=[f'DOMAIN-KEYWORD,google,{NODE},extended-matching']+[f'DOMAIN-SUFFIX,{x},{NODE},extended-matching' for x in SUFFIXES]
     moved=[]; keep=[]
     for l,r in zip(body,parsed):
         if r and r[0] in ('GEOIP','FINAL'): continue
-        if r and google(r[0],r[1]) and r[2] in ('PROXY',NODE):
+        if r and google(r[0],r[1]) and (r[2].upper()=='PROXY' or r[2]==NODE):
             if r[0]=='IP-CIDR': moved.append(','.join([r[0],r[1],NODE,*r[3]]))
             continue
         if strict and r and is_reject(r[2]): continue
@@ -40,8 +40,11 @@ def build(src,url,strict=False):
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*google_block,'',*keep,*tail]
     else: newbody=[*keep,*google_block,*tail]
     header=lines[:start]; indexes=[i for i,l in enumerate(header) if re.match(r'^\s*#?\s*update-url\s*=',l,re.I)]
-    if len(indexes)!=1: raise ValueError('Expected one update-url in source')
-    header[indexes[0]]='update-url = '+url
+    if len(indexes)>1: raise ValueError('Multiple update-url entries in source')
+    if indexes: header[indexes[0]]='update-url = '+url
+    else:
+        general=header.index('[General]')
+        header.insert(general+1,'update-url = '+url)
     final='\n'.join([*header,'[Rule]',*newbody,*lines[end:]])+'\n'
     out_rules=[r for l in newbody if (r:=rule(l))]
     assert [r for r in out_rules if is_reject(r[2])] == [r for r in active if is_reject(r[2])], 'Reject list altered'
