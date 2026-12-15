@@ -1,0 +1,70 @@
+"""Build a customized Shadowrocket profile from the upstream public profile."""
+import argparse, pathlib, re, urllib.request
+
+UPSTREAM = 'https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_cnip_ad.conf'
+NODE = 'SSR-美国6中转'
+SUFFIXES = ('gstatic.com','youtube.com','ytimg.com','youtu.be','ggpht.com','g.co','gmail.com','blogspot.com','goog','gvt1.com','gvt2.com','gvt3.com','1e100.net','youtube-nocookie.com','youtubeeducation.com','ampproject.org')
+
+def rule(line):
+    s = line.strip()
+    if not s or s.startswith(('#',';','[')): return None
+    f = [v.strip() for v in re.split(r'\s+//', s, maxsplit=1)[0].split(',')]
+    if len(f) < 2: raise ValueError(f'Invalid rule: {line}')
+    if f[0].upper() == 'FINAL': return ('FINAL','',f[1],f[2:])
+    if len(f) < 3: raise ValueError(f'Invalid rule: {line}')
+    return (f[0].upper(),f[1],f[2],f[3:])
+
+def google(t,v):
+    v=v.lower().rstrip('.')
+    return (t.startswith('DOMAIN') and ('google' in v or any(v==x or v.endswith('.'+x) for x in SUFFIXES))) or (t=='IP-CIDR' and v=='74.125.0.0/16')
+
+def is_reject(p): return p.upper().startswith('REJECT')
+
+def build(src,url,strict=False):
+    lines=src.splitlines(); start=lines.index('[Rule]'); end=next((i for i in range(start+1,len(lines)) if lines[i].startswith('[')),len(lines))
+    body=lines[start+1:end]; parsed=[rule(l) for l in body]; rejects=[l for l,r in zip(body,parsed) if r and is_reject(r[2])]
+    if len(rejects)<40000: raise ValueError('Upstream unexpectedly contains fewer than 40,000 reject rules')
+    active=[r for r in parsed if r]
+    if [r[:3] for r in active[-2:]] != [('GEOIP','CN','DIRECT'),('FINAL','','PROXY')]: raise ValueError('Upstream routing tail changed; manual review required')
+    custom=[f'DOMAIN-KEYWORD,google,{NODE},extended-matching']+[f'DOMAIN-SUFFIX,{x},{NODE},extended-matching' for x in SUFFIXES]
+    moved=[]; keep=[]
+    for l,r in zip(body,parsed):
+        if r and r[0] in ('GEOIP','FINAL'): continue
+        if r and google(r[0],r[1]) and r[2] in ('PROXY',NODE):
+            if r[0]=='IP-CIDR': moved.append(','.join([r[0],r[1],NODE,*r[3]]))
+            continue
+        if strict and r and is_reject(r[2]): continue
+        keep.append(l)
+    google_block=['','# Custom Google routing (after reject rules)',*custom,*dict.fromkeys(moved)]
+    tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
+    if strict: newbody=['# All upstream reject rules take priority',*rejects,*google_block,'',*keep,*tail]
+    else: newbody=[*keep,*google_block,*tail]
+    header=lines[:start]; indexes=[i for i,l in enumerate(header) if re.match(r'^\s*#?\s*update-url\s*=',l,re.I)]
+    if len(indexes)!=1: raise ValueError('Expected one update-url in source')
+    header[indexes[0]]='update-url = '+url
+    final='\n'.join([*header,'[Rule]',*newbody,*lines[end:]])+'\n'
+    out_rules=[r for l in newbody if (r:=rule(l))]
+    assert [r for r in out_rules if is_reject(r[2])] == [r for r in active if is_reject(r[2])], 'Reject list altered'
+    last_reject=max(j for j,q in enumerate(out_rules) if is_reject(q[2]))
+    assert all(i>last_reject for i,r in enumerate(out_rules) if r[2]==NODE)
+    def match(host):
+        for t,v,p,_ in out_rules:
+            v=v.lower()
+            if (t=='DOMAIN-SUFFIX' and (host==v or host.endswith('.'+v))) or (t=='DOMAIN' and host==v) or (t=='DOMAIN-KEYWORD' and v in host): return p
+        return 'UNRESOLVED'
+    for host in ('gemini.google.com','generativelanguage.googleapis.com','www.gstatic.com','youtube.com','gmail.com'):
+        assert match(host)==NODE, (host,match(host))
+    for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
+        assert is_reject(match(host)), (host,match(host))
+    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged reject entries. Static domain tests passed.')
+    return final
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--source',type=pathlib.Path);p.add_argument('--url',required=True);p.add_argument('--output',type=pathlib.Path,default=pathlib.Path('public/sr_google.conf'));p.add_argument('--strict-ads',action='store_true');a=p.parse_args()
+    if not a.url.startswith('https://'): p.error('--url must be HTTPS')
+    if a.source: src=a.source.read_text(encoding='utf-8-sig')
+    else:
+        with urllib.request.urlopen(UPSTREAM,timeout=90) as response: src=response.read(15_000_001).decode('utf-8-sig')
+        if len(src)>15_000_000: raise ValueError('Upstream file too large')
+    output=build(src,a.url,a.strict_ads);a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(output,encoding='utf-8')
+if __name__=='__main__': main()
