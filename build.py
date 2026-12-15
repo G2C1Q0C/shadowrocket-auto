@@ -5,6 +5,9 @@ UPSTREAM = 'https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_cn
 NODE = 'SSR-美国6中转'
 SUFFIXES = ('gstatic.com','youtube.com','ytimg.com','youtu.be','ggpht.com','g.co','gmail.com','blogspot.com','goog','gvt1.com','gvt2.com','gvt3.com','1e100.net','youtube-nocookie.com','youtubeeducation.com','ampproject.org')
 
+# OpenAI-owned service domains; do not route entire shared third-party CDNs.
+OPENAI_SUFFIXES = ('openai.com','chatgpt.com','oaistatic.com','oaiusercontent.com','oaistatsig.com','openaimerge.com','chat.com','sora.com')
+
 def rule(line):
     s = line.strip()
     if not s or s.startswith(('#',';','[')): return None
@@ -16,7 +19,7 @@ def rule(line):
 
 def google(t,v):
     v=v.lower().rstrip('.')
-    return (t.startswith('DOMAIN') and ('google' in v or any(v==x or v.endswith('.'+x) for x in SUFFIXES))) or (t=='IP-CIDR' and v=='74.125.0.0/16')
+    return (t.startswith('DOMAIN') and ('google' in v or any(v==x or v.endswith('.'+x) for x in (*SUFFIXES,*OPENAI_SUFFIXES)))) or (t=='IP-CIDR' and v=='74.125.0.0/16')
 
 def is_reject(p): return p.upper().startswith('REJECT')
 
@@ -26,7 +29,7 @@ def build(src,url,strict=False):
     if len(rejects)<40000: raise ValueError('Upstream unexpectedly contains fewer than 40,000 reject rules')
     active=[r for r in parsed if r]
     if [(r[0],r[1].upper(),r[2].upper()) for r in active[-2:]] != [('GEOIP','CN','DIRECT'),('FINAL','','PROXY')]: raise ValueError('Upstream routing tail changed; manual review required')
-    custom=[f'DOMAIN-KEYWORD,google,{NODE},extended-matching']+[f'DOMAIN-SUFFIX,{x},{NODE},extended-matching' for x in SUFFIXES]
+    custom=[f'DOMAIN-KEYWORD,google,{NODE},extended-matching']+[f'DOMAIN-SUFFIX,{x},{NODE},extended-matching' for x in (*SUFFIXES,*OPENAI_SUFFIXES)]
     moved=[]; keep=[]
     for l,r in zip(body,parsed):
         if r and r[0] in ('GEOIP','FINAL'): continue
@@ -35,7 +38,7 @@ def build(src,url,strict=False):
             continue
         if strict and r and is_reject(r[2]): continue
         keep.append(l)
-    google_block=['','# Custom Google routing (after reject rules)',*custom,*dict.fromkeys(moved)]
+    google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
     tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*google_block,'',*keep,*tail]
     else: newbody=[*keep,*google_block,*tail]
@@ -55,7 +58,7 @@ def build(src,url,strict=False):
             v=v.lower()
             if (t=='DOMAIN-SUFFIX' and (host==v or host.endswith('.'+v))) or (t=='DOMAIN' and host==v) or (t=='DOMAIN-KEYWORD' and v in host): return p
         return 'UNRESOLVED'
-    for host in ('gemini.google.com','generativelanguage.googleapis.com','www.gstatic.com','youtube.com','gmail.com'):
+    for host in ('gemini.google.com','generativelanguage.googleapis.com','www.gstatic.com','youtube.com','gmail.com','chatgpt.com','api.openai.com','auth.openai.com','ws.chatgpt.com','cdn.oaistatic.com','files.oaiusercontent.com','chat.com','sora.com','cdn.openaimerge.com'):
         assert match(host)==NODE, (host,match(host))
     for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
         assert is_reject(match(host)), (host,match(host))
