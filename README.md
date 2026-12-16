@@ -11,3 +11,6 @@
 本项目不上传节点凭证或订阅链接；节点名称及路由规则公开。默认保留非 Google 服务的原始代理例外；全部 Google 自定义规则位于 REJECT 之后。不保证覆盖共享域名、IP、SNI 等全部 Google 连接。可选 --strict-ads 会调整非 Google 广告优先级，默认关闭。静态测试不替代手机实测。下载、结构或测试失败时不部署新版本。
 
 本地测试：python build.py --source /path/to/sr_cnip_ad.conf --url https://example.com/sr_google.conf --output /tmp/sr_google.conf
+
+## Google 与 OpenAI 共用固定节点
+Shadowrocket 和 Clash 共用相同的固定节点域名名单。为兼容已经安装的 Clash 脚本，继续使用原来的 clash_google.yaml 地址以及 Google 专属节点组；其中同时包含 OpenAI、ChatGPT 等域名。广告拦截仍优先。更新发布后客户端需要刷新对应配置或规则提供器。定时执行时间不是准点保证；如未运行，可在 Actions 手动运行工作流。
