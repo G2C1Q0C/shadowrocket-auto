@@ -2,19 +2,26 @@ name: Update Shadowrocket profile
 on:
   schedule:
     - cron: '17 1 * * *'
+    - cron: '37 4 * * *'
+    - cron: '47 7 * * *'
   workflow_dispatch:
   push:
     branches: [main]
+    paths-ignore:
+      - 'maintenance/last-verified-week.txt'
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: shadowrocket-pages
   cancel-in-progress: false
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -25,15 +32,67 @@ jobs:
           python-version: '3.12'
       - uses: actions/configure-pages@v5
         id: pages
-      - name: Build and verify profile
+      - name: Check today's published artifacts
+        id: check
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ] && python release_status.py check --base "$BASE_URL"; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download, build and verify profile
+        if: steps.check.outputs.build == 'true'
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
-          python build.py --url "${BASE_URL%/}/sr_google.conf"
+          set -euo pipefail
+          curl --fail --show-error --silent --location --retry 3 --retry-all-errors --retry-delay 10 --connect-timeout 20 --max-time 90 --max-filesize 15000000 --output upstream.conf 'https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_cnip_ad.conf'
+          python build.py --source upstream.conf --url "${BASE_URL%/}/sr_google.conf"
           python build_clash.py
+          python release_status.py write --dest public --source upstream.conf
           touch public/.nojekyll
       - uses: actions/upload-pages-artifact@v4
+        if: steps.check.outputs.build == 'true'
         with:
           path: public
       - uses: actions/deploy-pages@v4
+        if: steps.check.outputs.build == 'true'
         id: deployment
+      - name: Verify published release
+        if: steps.check.outputs.build == 'true'
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          for attempt in 1 2 3 4; do
+            if python release_status.py check --base "$BASE_URL"; then exit 0; fi
+            if [ "$attempt" != 4 ]; then sleep 20; fi
+          done
+          echo "::error::Deployment completed but public artifact verification failed."
+          exit 1
+  maintenance:
+    needs: build-and-deploy
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Record successful weekly maintenance
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          week=$(TZ=Asia/Taipei date +%G-W%V)
+          mkdir -p maintenance
+          if [ -f maintenance/last-verified-week.txt ] && [ "$(cat maintenance/last-verified-week.txt)" = "$week" ]; then exit 0; fi
+          printf '%s\n' "$week" > maintenance/last-verified-week.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add maintenance/last-verified-week.txt
+          git commit -m "Record verified weekly rule maintenance"
+          git push origin HEAD:main
