@@ -80,8 +80,8 @@ def build(src,url,strict=False):
     awa_rules=[f'DOMAIN-SUFFIX,{d},REJECT' for d in awa_domains if d not in existing_reject_domains]
     google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
     tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
-    if strict: newbody=['# All upstream reject rules take priority',*rejects,*google_block,'',*keep,*tail]
-    else: newbody=[*keep,*google_block,*tail]
+    if strict: newbody=['# All upstream reject rules take priority',*rejects,*awa_rules,*google_block,'',*keep,*tail]
+    else: newbody=[*keep,*awa_rules,*google_block,*tail]
     header=lines[:start]; indexes=[i for i,l in enumerate(header) if re.match(r'^\s*#?\s*update-url\s*=',l,re.I)]
     if len(indexes)>1: raise ValueError('Multiple update-url entries in source')
     if indexes: header[indexes[0]]='update-url = '+url
