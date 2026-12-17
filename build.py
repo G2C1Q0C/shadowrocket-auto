@@ -24,6 +24,28 @@ SUFFIXES += SERVICE_SUFFIXES
 # OpenAI-owned service domains; do not route entire shared third-party CDNs.
 OPENAI_SUFFIXES = ('openai.com','chatgpt.com','oaistatic.com','oaiusercontent.com','oaistatsig.com','openaimerge.com','chat.com','sora.com')
 
+AWAVENUE_URL = 'https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Adblock-Only.Ads.txt'
+
+def fetch_awavenue():
+    req=urllib.request.Request(AWAVENUE_URL,headers={'User-Agent':'shadowrocket-auto-rule-builder'})
+    with urllib.request.urlopen(req,timeout=60) as response:
+        text=response.read(2_000_001).decode('utf-8-sig')
+    if len(text)>2_000_000: raise ValueError('AWAvenue list unexpectedly large')
+    domains=[]
+    for raw in text.splitlines():
+        line=raw.strip()
+        # Import only plain Adblock domain rules. Skip exceptions, URL/path rules,
+        # options, cosmetic rules and other syntax that cannot be represented safely.
+        m=re.fullmatch(r'\\|\\|([A-Za-z0-9.-]+)\\^',line)
+        if not m: continue
+        host=m.group(1).lower().rstrip('.')
+        if '..' in host or host.startswith('.') or host.endswith('.') or len(host)>253: continue
+        if not all(part and len(part)<=63 and re.fullmatch(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?',part) for part in host.split('.')): continue
+        domains.append(host)
+    domains=list(dict.fromkeys(domains))
+    if len(domains)<500: raise ValueError(f'AWAvenue Only.Ads list unexpectedly small: {len(domains)}')
+    return domains
+
 def rule(line):
     s = line.strip()
     if not s or s.startswith(('#',';','[')): return None
@@ -41,7 +63,7 @@ def is_reject(p): return p.upper().startswith('REJECT')
 
 def build(src,url,strict=False):
     lines=src.splitlines(); start=lines.index('[Rule]'); end=next((i for i in range(start+1,len(lines)) if lines[i].startswith('[')),len(lines))
-    body=lines[start+1:end]; parsed=[rule(l) for l in body]; rejects=[l for l,r in zip(body,parsed) if r and is_reject(r[2])]
+    body=lines[start+1:end]; parsed=[rule(l) for l in body]; rejects=[l for l,r in zip(body,parsed) if r and is_reject(r[2])]; awa_domains=fetch_awavenue()
     if len(rejects)<40000: raise ValueError('Upstream unexpectedly contains fewer than 40,000 reject rules')
     active=[r for r in parsed if r]
     if [(r[0],r[1].upper(),r[2].upper()) for r in active[-2:]] != [('GEOIP','CN','DIRECT'),('FINAL','','PROXY')]: raise ValueError('Upstream routing tail changed; manual review required')
@@ -54,7 +76,7 @@ def build(src,url,strict=False):
             continue
         if strict and r and is_reject(r[2]): continue
         keep.append(l)
-    google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
+    existing_reject_domains={r[1].lower() for r in parsed if r and is_reject(r[2]) and r[0] in ('DOMAIN','DOMAIN-SUFFIX')}\n    awa_rules=[f'DOMAIN-SUFFIX,{d},REJECT' for d in awa_domains if d not in existing_reject_domains]\n    google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
     tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*google_block,'',*keep,*tail]
     else: newbody=[*keep,*google_block,*tail]
@@ -66,7 +88,7 @@ def build(src,url,strict=False):
         header.insert(general+1,'update-url = '+url)
     final='\n'.join([*header,'[Rule]',*newbody,*lines[end:]])+'\n'
     out_rules=[r for l in newbody if (r:=rule(l))]
-    assert [r for r in out_rules if is_reject(r[2])] == [r for r in active if is_reject(r[2])], 'Reject list altered'
+    out_rejects=[r for r in out_rules if is_reject(r[2])]\n    original_rejects=[r for r in active if is_reject(r[2])]\n    assert out_rejects[:len(original_rejects)] == original_rejects, 'Original reject rules altered or reordered'\n    assert len(out_rejects)==len(original_rejects)+len(awa_rules), 'AWAvenue rules missing or duplicated'
     last_reject=max(j for j,q in enumerate(out_rules) if is_reject(q[2]))
     assert all(i>last_reject for i,r in enumerate(out_rules) if r[2]==NODE)
     def match(host):
@@ -78,7 +100,7 @@ def build(src,url,strict=False):
         assert match(host)==NODE, (host,match(host))
     for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
         assert is_reject(match(host)), (host,match(host))
-    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged reject entries. Static domain tests passed.')
+    for host in ('biz.weibo.com','bootpreload.uve.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):\n        assert is_reject(match(host)), (host,match(host))\n    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue domains. Static domain tests passed.')
     return final
 
 def main():
