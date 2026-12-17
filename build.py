@@ -5,6 +5,22 @@ UPSTREAM = 'https://johnshall.github.io/Shadowrocket-ADBlock-Rules-Forever/sr_cn
 NODE = 'SSR-美国6中转'
 SUFFIXES = ('gstatic.com','youtube.com','ytimg.com','youtu.be','ggpht.com','g.co','gmail.com','blogspot.com','goog','gvt1.com','gvt2.com','gvt3.com','1e100.net','youtube-nocookie.com','youtubeeducation.com','ampproject.org')
 
+# Google services without "google" in the hostname. Avoid shared cloud suffixes.
+SERVICE_SUFFIXES = (
+    'blogger.com',
+    'gvt0.com',
+    'goo.gl',
+    'forms.gle',
+    'android.com',
+    'recaptcha.net',
+    'yt.be',
+    'chrome.com',
+    'deepmind.com',
+    'waze.com',
+    'fitbit.com',
+)
+SUFFIXES += SERVICE_SUFFIXES
+
 # OpenAI-owned service domains; do not route entire shared third-party CDNs.
 OPENAI_SUFFIXES = ('openai.com','chatgpt.com','oaistatic.com','oaiusercontent.com','oaistatsig.com','openaimerge.com','chat.com','sora.com')
 
@@ -58,7 +74,7 @@ def build(src,url,strict=False):
             v=v.lower()
             if (t=='DOMAIN-SUFFIX' and (host==v or host.endswith('.'+v))) or (t=='DOMAIN' and host==v) or (t=='DOMAIN-KEYWORD' and v in host): return p
         return 'UNRESOLVED'
-    for host in ('gemini.google.com','generativelanguage.googleapis.com','www.gstatic.com','youtube.com','gmail.com','chatgpt.com','api.openai.com','auth.openai.com','ws.chatgpt.com','cdn.oaistatic.com','files.oaiusercontent.com','chat.com','sora.com','cdn.openaimerge.com'):
+    for host in ('gemini.google.com','generativelanguage.googleapis.com','www.gstatic.com','youtube.com','gmail.com','chatgpt.com','api.openai.com','auth.openai.com','ws.chatgpt.com','cdn.oaistatic.com','files.oaiusercontent.com','chat.com','sora.com','cdn.openaimerge.com','rr1.googlevideo.com',*SERVICE_SUFFIXES):
         assert match(host)==NODE, (host,match(host))
     for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
         assert is_reject(match(host)), (host,match(host))
