@@ -77,7 +77,8 @@ def build(src,url,strict=False):
         if strict and r and is_reject(r[2]): continue
         keep.append(l)
     existing_reject_domains={r[1].lower() for r in parsed if r and is_reject(r[2]) and r[0] in ('DOMAIN','DOMAIN-SUFFIX')}
-    awa_rules=[f'DOMAIN-SUFFIX,{d},REJECT' for d in awa_domains if d not in existing_reject_domains]\n    google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
+    awa_rules=[f'DOMAIN-SUFFIX,{d},REJECT' for d in awa_domains if d not in existing_reject_domains]
+    google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
     tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*google_block,'',*keep,*tail]
     else: newbody=[*keep,*google_block,*tail]
@@ -90,7 +91,8 @@ def build(src,url,strict=False):
     final='\n'.join([*header,'[Rule]',*newbody,*lines[end:]])+'\n'
     out_rules=[r for l in newbody if (r:=rule(l))]
     out_rejects=[r for r in out_rules if is_reject(r[2])]
-    original_rejects=[r for r in active if is_reject(r[2])]\n    assert out_rejects[:len(original_rejects)] == original_rejects, 'Original reject rules altered or reordered'
+    original_rejects=[r for r in active if is_reject(r[2])]
+    assert out_rejects[:len(original_rejects)] == original_rejects, 'Original reject rules altered or reordered'
     assert len(out_rejects)==len(original_rejects)+len(awa_rules), 'AWAvenue rules missing or duplicated'
     last_reject=max(j for j,q in enumerate(out_rules) if is_reject(q[2]))
     assert all(i>last_reject for i,r in enumerate(out_rules) if r[2]==NODE)
@@ -103,7 +105,9 @@ def build(src,url,strict=False):
         assert match(host)==NODE, (host,match(host))
     for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
         assert is_reject(match(host)), (host,match(host))
-    for host in ('biz.weibo.com','bootpreload.uve.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):\n        assert is_reject(match(host)), (host,match(host))\n    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue domains. Static domain tests passed.')
+    for host in ('biz.weibo.com','bootpreload.uve.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):
+        assert is_reject(match(host)), (host,match(host))
+    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue domains. Static domain tests passed.')
     return final
 
 def main():
