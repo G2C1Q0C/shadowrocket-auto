@@ -59,6 +59,9 @@ def google(t,v):
     v=v.lower().rstrip('.')
     return (t.startswith('DOMAIN') and ('google' in v or any(v==x or v.endswith('.'+x) for x in (*SUFFIXES,*OPENAI_SUFFIXES)))) or (t=='IP-CIDR' and v=='74.125.0.0/16')
 
+# Shadowrocket Map Local must be reachable; Clash exports only REJECT rules.
+SR_MAP_LOCAL_HOSTS = ('bootpreload.uve.weibo.com','bootrealtime.uve.weibo.com')
+
 def is_reject(p): return p.upper().startswith('REJECT')
 
 def build(src,url,strict=False):
@@ -82,6 +85,7 @@ def build(src,url,strict=False):
     tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*awa_rules,*google_block,'',*keep,*tail]
     else: newbody=[*keep,*awa_rules,*google_block,*tail]
+    newbody=['# Exact Shadowrocket Map Local exceptions',*[f'DOMAIN,{h},DIRECT' for h in SR_MAP_LOCAL_HOSTS],*newbody]
     header=lines[:start]; indexes=[i for i,l in enumerate(header) if re.match(r'^\s*#?\s*update-url\s*=',l,re.I)]
     if len(indexes)>1: raise ValueError('Multiple update-url entries in source')
     if indexes: header[indexes[0]]='update-url = '+url
@@ -105,8 +109,10 @@ def build(src,url,strict=False):
         assert match(host)==NODE, (host,match(host))
     for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
         assert is_reject(match(host)), (host,match(host))
-    for host in ('biz.weibo.com','bootpreload.uve.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):
+    for host in ('biz.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):
         assert is_reject(match(host)), (host,match(host))
+    for host in SR_MAP_LOCAL_HOSTS:
+        assert match(host)=='DIRECT', (host,match(host))
     print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue domains. Static domain tests passed.')
     return final
 
