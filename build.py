@@ -92,7 +92,20 @@ def build(src,url,strict=False):
     else:
         general=header.index('[General]')
         header.insert(general+1,'update-url = '+url)
-    final='\n'.join([*header,'[Rule]',*newbody,*lines[end:]])+'\n'
+    # Google routing does not require TLS interception. Remove the legacy redirect
+    # together with its MITM hosts, while preserving unrelated upstream settings.
+    suffix=[]; section=''
+    for line in lines[end:]:
+        if line.strip().startswith('['): section=line.strip().lower()
+        if section=='[url rewrite]' and line.strip()==r'^https?://(www.)?(g|google)\.cn https://www.google.com 302':
+            continue
+        if section=='[mitm]' and re.match(r'^\s*hostname\s*=',line,re.I):
+            hosts=[h.strip() for h in line.split('=',1)[1].split(',')]
+            hosts=[h for h in hosts if h.lower() not in ('*.google.cn','*.googlevideo.com')]
+            if not hosts: continue
+            line='hostname = '+', '.join(hosts)
+        suffix.append(line)
+    final='\n'.join([*header,'[Rule]',*newbody,*suffix])+'\n'
     out_rules=[r for l in newbody if (r:=rule(l))]
     out_rejects=[r for r in out_rules if is_reject(r[2])]
     original_rejects=[r for r in active if is_reject(r[2])]
