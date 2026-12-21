@@ -86,6 +86,7 @@ def build(src,url,strict=False):
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*awa_rules,*google_block,'',*keep,*tail]
     else: newbody=[*keep,*awa_rules,*google_block,*tail]
     newbody=['# Exact Shadowrocket Map Local exceptions',*[f'DOMAIN,{h},DIRECT' for h in SR_MAP_LOCAL_HOSTS],*newbody]
+    newbody=['# Tailscale direct routing','DOMAIN-SUFFIX,tailscale.com,DIRECT','DOMAIN-SUFFIX,tailscale.io,DIRECT','DOMAIN-SUFFIX,ts.net,DIRECT','IP-CIDR,100.64.0.0/10,DIRECT,no-resolve','IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve',*newbody]
     header=lines[:start]; indexes=[i for i,l in enumerate(header) if re.match(r'^\s*#?\s*update-url\s*=',l,re.I)]
     if len(indexes)>1: raise ValueError('Multiple update-url entries in source')
     if indexes: header[indexes[0]]='update-url = '+url
@@ -124,7 +125,7 @@ def build(src,url,strict=False):
         assert is_reject(match(host)), (host,match(host))
     for host in ('biz.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):
         assert is_reject(match(host)), (host,match(host))
-    for host in SR_MAP_LOCAL_HOSTS:
+    for host in (*SR_MAP_LOCAL_HOSTS,'login.tailscale.com','tailscale.io','example.ts.net'):
         assert match(host)=='DIRECT', (host,match(host))
     print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue domains. Static domain tests passed.')
     return final
