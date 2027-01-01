@@ -60,6 +60,7 @@ def google(t,v):
     return (t.startswith('DOMAIN') and ('google' in v or any(v==x or v.endswith('.'+x) for x in (*SUFFIXES,*OPENAI_SUFFIXES)))) or (t=='IP-CIDR' and v=='74.125.0.0/16')
 
 # Shadowrocket Map Local must be reachable; Clash exports only REJECT rules.
+WEIBO_AD_HOSTS = ('biz.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com')
 SR_MAP_LOCAL_HOSTS = ('bootpreload.uve.weibo.com','bootrealtime.uve.weibo.com')
 
 def is_reject(p): return p.upper().startswith('REJECT')
@@ -81,6 +82,9 @@ def build(src,url,strict=False):
         keep.append(l)
     existing_reject_domains={r[1].lower() for r in parsed if r and is_reject(r[2]) and r[0] in ('DOMAIN','DOMAIN-SUFFIX')}
     awa_rules=[f'DOMAIN-SUFFIX,{d},REJECT' for d in awa_domains if d not in existing_reject_domains]
+    # Keep required Weibo hosts blocked even when upstream lists change.
+    covered = existing_reject_domains.union(awa_domains)
+    awa_rules.extend(f'DOMAIN,{h},REJECT' for h in WEIBO_AD_HOSTS if h not in covered)
     google_block=['','# Custom Google and OpenAI routing (after reject rules)',*custom,*dict.fromkeys(moved)]
     tail=[l for l,r in zip(body,parsed) if r and r[0] in ('GEOIP','FINAL')]
     if strict: newbody=['# All upstream reject rules take priority',*rejects,*awa_rules,*google_block,'',*keep,*tail]
@@ -123,11 +127,11 @@ def build(src,url,strict=False):
         assert match(host)==NODE, (host,match(host))
     for host in ('google-analytics.com','googlesyndication.com','partnerad.l.google.com','pagead.l.google.com','doubleclick.net'):
         assert is_reject(match(host)), (host,match(host))
-    for host in ('biz.weibo.com','adimg.uve.weibo.com','adstrategy.biz.weibo.com','datacollection.uve.weibo.com','sdkapp.uve.weibo.com'):
+    for host in WEIBO_AD_HOSTS:
         assert is_reject(match(host)), (host,match(host))
     for host in (*SR_MAP_LOCAL_HOSTS,'login.tailscale.com','tailscale.io','example.ts.net'):
         assert match(host)=='DIRECT', (host,match(host))
-    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue domains. Static domain tests passed.')
+    print(f'Validated: {len(active)} original rules, {len(out_rules)} output rules, {len(rejects)} unchanged original reject entries, {len(awa_rules)} added AWAvenue and local rules. Static domain tests passed.')
     return final
 
 def main():
